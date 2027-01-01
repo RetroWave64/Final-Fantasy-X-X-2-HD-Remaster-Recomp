@@ -20,9 +20,13 @@
 static float getf(uint32_t va) { float f; memcpy(&f, hle_ptr(va), 4); return f; }
 static void setf(uint32_t va, float f) { memcpy(hle_ptr(va), &f, 4); }
 
+static volatile int rate = 1;
+int ffx_encounters_get(void) { return rate; }
+void ffx_encounters_set(int r) { if (r >= 0 && r <= 2) rate = r; }
+
 /* every present */
 void ffx_tweaks_poll(void) {
-    static int state, hide, map, rate = 1;   /* state: 0 unknown, 1 nothing to do, 2 on */
+    static int state, hide, map, was = 1;   /* state: 0 unknown, 1 nothing to do, 2 on */
     if (state == 0) {
         state = 1;
         if (!ffx_is_ffx()) return;
@@ -38,6 +42,10 @@ void ffx_tweaks_poll(void) {
         if (hide || map || rate != 1) state = 2, fprintf(stderr, "[tweaks] battle display %s, mini-map %s, random battles %s\n",
                 hide ? "hidden" : "shown", map ? "hidden" : "shown", rate == 0 ? "off" : rate == 2 ? "more" : "normal");
     }
+    if (!ffx_is_ffx()) return;
+    if (rate != 1 && MEM32(ENCOUNT_MODE) != (uint32_t)rate) MEM32(ENCOUNT_MODE) = (uint32_t)rate;
+    else if (rate == 1 && was != 1) MEM32(ENCOUNT_MODE) = 1;   /* chosen back while playing */
+    was = rate;
     if (state != 2) return;
     if (hide && MEM8(PARTY_WIN_SHOWN)) MEM8(PARTY_WIN_SHOWN) = 0;
     if (map) {
@@ -49,5 +57,4 @@ void ffx_tweaks_poll(void) {
             if (!on && v >= 0x10000u && v < 0x7FFF0000u) MEM8(v + 0x78) = 0;   /* nothing of it left on the screen */
         }
     }
-    if (rate != 1 && MEM32(ENCOUNT_MODE) != (uint32_t)rate) MEM32(ENCOUNT_MODE) = (uint32_t)rate;
 }

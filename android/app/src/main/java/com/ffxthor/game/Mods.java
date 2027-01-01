@@ -94,7 +94,7 @@ final class Mods {
     /** What can be said at once: the app's own folder, and the picked one as it was last time. */
     static List<Mod> list(Context c) {
         List<Mod> out = new ArrayList<>();
-        in(new Plain(Games.folder(c)), false, out);
+        in(new Plain(Games.folder(c)), false, "", out);
         out.addAll(found);
         return sorted(c, out);
     }
@@ -132,9 +132,11 @@ final class Mods {
     private static List<Mod> theirs(Context c) {
         List<Mod> out = new ArrayList<>();
         for (Uri t : games(c)) {
-            Node top = new Doc(c.getContentResolver(), t, DocumentsContract.getTreeDocumentId(t), "", true, 0), at = hasExe(top) ? top : null;
-            if (at == null) for (Node x : top.children()) if (x.dir && hasExe(x)) { at = x; break; }   /* the folder above the game's, as in OnDevice.copyFrom */
-            if (at != null) in(at, true, out);
+            Node top = new Doc(c.getContentResolver(), t, DocumentsContract.getTreeDocumentId(t), "", true, 0);
+            List<Node> at = new ArrayList<>();
+            if (hasExe(top)) at.add(top);
+            else for (Node x : top.children()) if (x.dir && hasExe(x)) at.add(x);   /* the folder above the games', as in GameFolder */
+            for (Node x : at) in(x, true, at.size() > 1 ? x.name : "", out);
         }
         return out;
     }
@@ -155,13 +157,13 @@ final class Mods {
         return out;
     }
 
-    /** The mods in a game's folder, or in the app's. */
-    private static void in(Node top, boolean theirs, List<Mod> out) {
+    /** The mods in a game's folder, or in the app's. beside: this folder's name, when each game has one of its own. */
+    private static void in(Node top, boolean theirs, String beside, List<Mod> out) {
         String own = theirs ? THEIRS : "";
         Node mods = top.child(FOLDER), data = top.child("data"), loose = data == null ? null : data.child("mods");
         if (mods != null) for (Node f : mods.children()) if (f.dir) add(out, of(f, own + f.name, tidy(f.name), theirs));
         if (loose != null && holdsGame(loose)) {
-            Mod m = of(loose, own, "Files in data/mods", theirs);
+            Mod m = beside.isEmpty() ? of(loose, own, "Files in data/mods", theirs) : of(loose, own + "data/mods in " + beside, "Files in data/mods (" + beside + ")", theirs);
             m.loose = true;
             Node modules = top.child("modules");
             if (modules != null) faces(modules, 0, m.faces);
@@ -241,7 +243,7 @@ final class Mods {
     static String tell(Context c) {
         long t = System.nanoTime();
         List<Mod> all = new ArrayList<>();
-        in(new Plain(Games.folder(c)), false, all);
+        in(new Plain(Games.folder(c)), false, "", all);
         all.addAll(theirs(c));
         SharedPreferences p = c.getSharedPreferences(StartActivity.PREFS, Context.MODE_PRIVATE);
         StringBuilder s = new StringBuilder();

@@ -38,7 +38,6 @@ final class OnDevice {
     /** A reason to show as it is. */
     static final class Problem extends Exception { Problem(String s) { super(s); } }
 
-    private static final String[] SHARED = { "msvcr110.dll", "msvcp110.dll", "fmodex.dll", "fmod_event.dll", "iggy_w32.dll" };
     /** Room a build needs beside the game files: the C and objects while it runs, and the library. */
     static final long BUILD_ROOM = 5L << 30;
 
@@ -161,6 +160,10 @@ final class OnDevice {
                 out.println("exit " + rc);
                 throw new Problem(failed != null ? failed : "The build ended early (" + rc + "). Start it again: it goes on where it was.");
             }
+            /* test app only: a copy to read crash addresses with, when a file `keeplib` lies in its folder */
+            File keep = new File(c.getExternalFilesDir(null), "keeplib");
+            if (c.getPackageName().endsWith(".foldertest") && keep.isFile())
+                try (OutputStream o = new FileOutputStream(keep.getPath() + "-" + g.lib + ".so")) { java.nio.file.Files.copy(library(c, g).toPath(), o); }
             try (OutputStream o = new FileOutputStream(marker(c, g))) { o.write(version(c).getBytes(StandardCharsets.UTF_8)); }
         }
     }
@@ -214,30 +217,16 @@ final class OnDevice {
 
     // ---------------------------------------------------------------- the user's game files
 
-    private static final class Doc {
-        final String id, name; final boolean dir; final long size;
-        Doc(String id, String name, boolean dir, long size) { this.id = id; this.name = name; this.dir = dir; this.size = size; }
-    }
-
-    private static List<Doc> list(ContentResolver cr, Uri tree, String parent) {
-        List<Doc> out = new ArrayList<>();
+    private static List<GameFolder.Item> list(ContentResolver cr, Uri tree, String parent) throws IOException {
+        List<GameFolder.Item> out = new ArrayList<>();
         String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE };
         try (Cursor q = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent), cols, null, null, null)) {
-            while (q != null && q.moveToNext())
-                out.add(new Doc(q.getString(0), q.getString(1), DocumentsContract.Document.MIME_TYPE_DIR.equals(q.getString(2)), q.isNull(3) ? -1 : q.getLong(3)));
+            if (q == null) throw new java.io.FileNotFoundException("no answer for " + parent);
+            while (q.moveToNext())
+                out.add(new GameFolder.Item(q.getString(0), q.getString(1), DocumentsContract.Document.MIME_TYPE_DIR.equals(q.getString(2)), q.isNull(3) ? -1 : q.getLong(3)));
         }
         return out;
-    }
-
-    private static Doc find(List<Doc> in, String name) {
-        for (Doc d : in) if (name.equalsIgnoreCase(d.name)) return d;
-        return null;
-    }
-
-    private static boolean hasExe(List<Doc> in) {
-        for (Games.Game g : Games.ALL) if (find(in, g.exe) != null) return true;
-        return false;
     }
 
     /** Copies what the games in the chosen folder need. The folder is only read. Files already
@@ -255,42 +244,29 @@ final class OnDevice {
         ContentResolver cr = c.getContentResolver();
         File to = Games.folder(c);
         p.at("Looking at the folder", 0);
-        List<Doc> top = list(cr, tree, DocumentsContract.getTreeDocumentId(tree));
-        if (!hasExe(top))
-            for (Doc d : top) {   /* the folder above the game's */
-                List<Doc> in = d.dir ? list(cr, tree, d.id) : List.of();
-                if (hasExe(in)) { top = in; break; }
-            }
-        if (!hasExe(top))
-            throw new Problem("FFX.exe is not in that folder. Choose the folder of your Steam or GOG copy: the one with FFX.exe, data and magicFiles in it.");
+        List<GameFolder.Found> found;
+        try { found = GameFolder.look(id -> list(cr, tree, id), DocumentsContract.getTreeDocumentId(tree)); }
+        catch (GameFolder.Missing e) { throw new Problem(e.getMessage()); }
 
-        Map<String, Doc> all = new LinkedHashMap<>();
-        for (String n : SHARED) all.put(n, find(top, n));
-        Doc data = find(top, "data"), magic = find(top, "magicFiles");
-        List<Doc> inData = data == null ? List.of() : list(cr, tree, data.id), inMagic = magic == null ? List.of() : list(cr, tree, magic.id);
-        boolean any = false;
-        Map<String, Doc> stay = new LinkedHashMap<>();
+        Map<String, GameFolder.Item> all = new LinkedHashMap<>(), stay = new LinkedHashMap<>();
         List<Games.Game> brought = new ArrayList<>();
-        for (Games.Game g : Games.ALL) {
-            Doc exe = find(top, g.exe), vbf = find(inData, g.data.substring(g.data.indexOf('/') + 1)), spells = find(inMagic, g.magic.substring(g.magic.indexOf('/') + 1));
-            if (exe == null || vbf == null || spells == null) continue;   /* this game was not brought along */
-            any = true;
-            all.put(g.exe, exe);
-            for (Doc d : list(cr, tree, spells.id)) if (!d.dir) all.put(g.magic + "/" + d.name, d);
+        for (GameFolder.Found f : found) for (Map.Entry<String, GameFolder.Item> e : f.dlls.entrySet()) all.putIfAbsent(e.getKey(), e.getValue());
+        for (String n : GameFolder.SHARED) if (!all.containsKey(n)) throw new Problem("That copy is not complete: " + n + " is missing.");
+        for (GameFolder.Found f : found) {
+            Games.Game g = f.game;
+            all.put(g.exe, f.exe);
+            for (GameFolder.Item d : f.spells) all.put(g.magic + "/" + d.name, d);
             brought.add(g);
-            if (play) stay.put(vbfName(g), vbf); else all.put(g.data, vbf);
+            if (play) stay.put(vbfName(g), f.vbf); else all.put(g.data, f.vbf);
         }
-        if (!any) throw new Problem("That copy is not complete: beside FFX.exe it needs data/FFX_Data.vbf and the magicFiles/FFX folder.");
-        for (Map.Entry<String, Doc> e : all.entrySet())
-            if (e.getValue() == null) throw new Problem("That copy is not complete: " + e.getKey() + " is missing.");
 
-        for (Doc d : stay.values()) {
+        for (GameFolder.Item d : stay.values()) {
             try { Picked.test(c, DocumentsContract.buildDocumentUriUsingTree(tree, d.id)); }
             catch (IOException e) { throw new Problem(d.name + " can't be played from there: " + e.getMessage() + ". You can still copy the files into the app."); }
         }
 
         long total = 0, need = 0;
-        for (Map.Entry<String, Doc> e : all.entrySet()) {
+        for (Map.Entry<String, GameFolder.Item> e : all.entrySet()) {
             long size = Math.max(0, e.getValue().size);
             total += size;
             if (!same(new File(to, e.getKey()), e.getValue())) need += size;
@@ -300,9 +276,9 @@ final class OnDevice {
             throw new Problem("Not enough free space: " + gb(need) + " for the game files and " + gb(BUILD_ROOM) + " to build, " + gb(free) + " free.");
         long[] done = { 0 };
         final long sum = Math.max(1, total);
-        for (Map.Entry<String, Doc> e : all.entrySet()) {
+        for (Map.Entry<String, GameFolder.Item> e : all.entrySet()) {
             File f = new File(to, e.getKey());
-            Doc d = e.getValue();
+            GameFolder.Item d = e.getValue();
             String text = "Copying " + (e.getKey().startsWith("magicFiles") ? "the spell files" : d.name);
             if (same(f, d)) done[0] += d.size;
             else copy(cr, tree, d, f, n -> p.at(text, (int) ((done[0] += n) * 1000 / sum)));
@@ -318,11 +294,11 @@ final class OnDevice {
 
     /** Copied before: the small files are copied again all the same (another store's exe may have
      *  the same size); GameFiles checks what is in them. */
-    private static boolean same(File f, Doc d) { return d.size > (64 << 20) && f.length() == d.size; }
+    private static boolean same(File f, GameFolder.Item d) { return d.size > (64 << 20) && f.length() == d.size; }
 
     private interface Bytes { void copied(long n); }
 
-    private static void copy(ContentResolver cr, Uri tree, Doc d, File f, Bytes p) throws Exception {
+    private static void copy(ContentResolver cr, Uri tree, GameFolder.Item d, File f, Bytes p) throws Exception {
         f.getParentFile().mkdirs();
         File part = new File(f.getPath() + ".part");
         try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id)); OutputStream out = new FileOutputStream(part)) {

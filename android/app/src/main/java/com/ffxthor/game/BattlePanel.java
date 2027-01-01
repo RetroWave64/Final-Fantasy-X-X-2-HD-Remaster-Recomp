@@ -86,10 +86,30 @@ public final class BattlePanel extends Presentation {
     static native int nativeX2Change(int who, int grid, int from, int to, int job, int dir, int kind);
     /** -1 when that is off; else 1..8 at work, 9 done, 10 stopped | why << 4 | why she cannot, 4 bits a girl, << 8. */
     static native int nativeX2Changing();
+    /** A cheat as the game has it, and a new choice for it (ffx_jni.c; Cheats). */
+    static native int nativeCheat(int k);
+    static native void nativeSetCheat(int k, int v);
     /** FFX-2's story: got[i] is 1 when that point is earned; chapter | all << 4 | left << 16, 0 with no game loaded. */
     static native int nativeStory(int[] ids, byte[] got);
 
     private PanelView v;
+
+    /** Keys stay with the top screen: a window here takes no focus, but for a moment as it opens. A swipe or waking
+     *  the device shows its Back and Home buttons on this screen, and under our window they would stay for good,
+     *  over the page buttons; a change of focus sends them away. */
+    static void unfocused(android.view.Window w) {
+        w.getDecorView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View d) {
+                android.view.WindowInsetsController c = w.getInsetsController();
+                if (c != null) {
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(android.view.WindowInsets.Type.systemBars());
+                }
+                d.postDelayed(() -> { if (d.isAttachedToWindow()) w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE); }, 400);
+            }
+            @Override public void onViewDetachedFromWindow(View d) { }
+        });
+    }
 
     /** An achievement just earned: shown over the panel for a few seconds, one after the other. */
     void earned(String title, String what) { if (v != null) v.earned.add(new String[] { title, what }); }
@@ -107,15 +127,25 @@ public final class BattlePanel extends Presentation {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        unfocused(getWindow());
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
         calm = StartActivity.calm(getContext());
         light = new BottomLight(getWindow(), getContext(), SystemClock.uptimeMillis());
         v = new PanelView(getContext());
         v.light = light;
         v.setBackgroundColor(Color.BLACK);
-        setContentView(v);
+        /* The device's own Back and Home buttons, when it shows them on this screen: everything moves up, clear of them.
+         * They would cover the page buttons and take their touches, and this window can't send them away: it has no focus. */
+        android.widget.FrameLayout room = new android.widget.FrameLayout(getContext());
+        room.addView(v, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        getWindow().setDecorFitsSystemWindows(false);
+        room.setOnApplyWindowInsetsListener((r, in) -> {
+            android.graphics.Insets i = in.getInsets(android.view.WindowInsets.Type.navigationBars());
+            r.setPadding(i.left, 0, i.right, i.bottom);
+            return in;
+        });
+        setContentView(room);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -214,7 +244,7 @@ public final class BattlePanel extends Presentation {
         /** FFX: the enemy the game's target cursor is on shows here by itself; -1 none. */
         private final boolean followAim, showChests;
         /** FFX: the pages outside battle the player wants; the party's is always one. */
-        private final boolean[] pageOn = new boolean[5];
+        private final boolean[] pageOn = new boolean[6];
         private int aim = -1;
         /** FFX-2 is the game being played: its own screens. */
         private X2Screens two;
@@ -248,7 +278,7 @@ public final class BattlePanel extends Presentation {
             spotlight = demo != null ? demo.spot : prefs.getInt(StartActivity.BATTLE_LAYOUT, 0) == 1;
             followAim = prefs.getBoolean(StartActivity.FOLLOW_AIM, true);
             showChests = demo == null && prefs.getBoolean(StartActivity.CHESTS, true);
-            for (int i = 0; i < 5; i++) pageOn[i] = i == 0 || prefs.getBoolean(StartActivity.PAGES_X[i], true);
+            for (int i = 0; i < 6; i++) pageOn[i] = i == 0 || prefs.getBoolean(StartActivity.PAGES_X[i], true);
             page = Math.max(0, Math.min(4, prefs.getInt(StartActivity.FIRST_PAGE, 4)));
             if (!pageOn[page]) page = 0;
         }
@@ -288,8 +318,8 @@ public final class BattlePanel extends Presentation {
         /** The menu screen the top screen shows, or null: its data as the game gave it. */
         private JSONObject equip, custom, drive, aeon, extra;
         private final int[] bag = new int[0x100];           /* how many of each item, by id */
-        private int page, area = -1;                        /* the field's page: 0 party, 1 arena, 2 celestial, 3 primers, 4 map */
-        private final RectF[] tabs = { new RectF(), new RectF(), new RectF(), new RectF(), new RectF() }, tiles = new RectF[MonsterArena.AREAS.length];
+        private int page, area = -1;                        /* the field's page: 0 party, 1 arena, 2 celestial, 3 primers, 4 map, 5 cheats */
+        private final RectF[] tabs = { new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF() }, tiles = new RectF[MonsterArena.AREAS.length];
         { for (int i = 0; i < tiles.length; i++) tiles[i] = new RectF(); }
 
         final int[] gauges = new int[11];
@@ -580,6 +610,10 @@ public final class BattlePanel extends Presentation {
                     if (tabs[i].contains(x, y)) { page = i; area = -1; return true; }
                 if (page == 3)
                     for (int i = 0; i < 26; i++) if (books[i].contains(x, y)) { book = book == i ? -1 : i; return true; }
+                if (page == 5) {
+                    for (int i = 0; i < cheatBox.length; i++) if (cheatBox[i].contains(x, y)) { cheat(i); return true; }
+                    return true;
+                }
                 if (page == 4 && glass.contains(x, y)) { mapTouch(x, y); return true; }
                 if (page != 1) return true;
                 if (area >= 0) { area = -1; return true; }
@@ -1010,6 +1044,7 @@ public final class BattlePanel extends Presentation {
             } else if (p == 1) arenaPage(c, iw, by - 2 * pad);
             else if (p == 2) celestialPage(c, iw, by - 2 * pad);
             else if (p == 3) primerPage(c, iw, by - 2 * pad);
+            else if (p == 5) cheatPage(c, iw, by - 2 * pad);
             else mapPage(c, iw, by - 2 * pad);
             clearText(true);
             window(c, pad, by, iw, bh, null);
@@ -1020,13 +1055,13 @@ public final class BattlePanel extends Presentation {
             right(c, hh + ":" + (mm < 10 ? "0" : "") + mm, w - 2 * pad, base, 3.4f * u, TEXT);
             for (RectF t : tabs) t.setEmpty();
             if (!pages) return;
-            String[] name = { "Party", "Arena", "Celestial", "Primers", "Map" };
+            String[] name = { "Party", "Arena", "Celestial", "Primers", "Map", "Cheats" };
             int count = 0;
             for (boolean on : pageOn) if (on) count++;
             if (count < 2) return;   /* only the party: nothing to choose */
-            float tw = 13.2f * u, tx = w / 2f + 4.5f * u - count / 2f * tw;
+            float tw = (count > 5 ? 12.3f : 13.2f) * u, tx = w / 2f + (count > 5 ? 5f : 4.5f) * u - count / 2f * tw;
             small.setTextAlign(Paint.Align.CENTER);
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 6; i++) {
                 if (!pageOn[i]) continue;
                 tabs[i].set(tx, by - pad / 2, tx + tw, h);
                 if (i == p) {
@@ -1034,7 +1069,7 @@ public final class BattlePanel extends Presentation {
                     fill.setColor(Color.argb(150, 70, 92, 170));
                     c.drawRoundRect(r, 1f * u, 1f * u, fill);
                 }
-                smallText(c, name[i], tx + tw / 2, by + bh / 2 + 1f * u, 2.9f * u, i == p ? TEXT : SOFT);
+                smallText(c, name[i], tx + tw / 2, by + bh / 2 + 1f * u, (count > 5 ? 2.7f : 2.9f) * u, i == p ? TEXT : SOFT);
                 tx += tw;
             }
             small.setTextAlign(Paint.Align.LEFT);
@@ -1806,6 +1841,56 @@ public final class BattlePanel extends Presentation {
 
         /** The 26 primers: a found one with its letter and what it means, a missing one by its number;
          *  where one is shows when it is touched, as some places give the story away. */
+        private final RectF[] cheatBox = new RectF[2 + Cheats.ALL.length];
+        { for (int i = 0; i < cheatBox.length; i++) cheatBox[i] = new RectF(); }
+
+        /** Box 0 is Turbo, 1 its speed, then Cheats.ALL: what it stands at, as the game has it now. */
+        private int cheatAt(int i) {
+            if (i == 0) return nativeCheat(8) != 0 ? 1 : 0;
+            if (i == 1) return nativeCheat(9) <= 2 ? 0 : 1;
+            Cheats k = Cheats.ALL[i - 2];
+            int v = nativeCheat(k.id);
+            for (int j = 0; j < k.values.length; j++) if (k.values[j] == v) return j;
+            return 0;
+        }
+
+        /** A touch: the next choice, in the game at once and kept for the next start (Turbo itself is not kept). */
+        private void cheat(int i) {
+            android.content.SharedPreferences prefs = getContext().getSharedPreferences(StartActivity.PREFS, Context.MODE_PRIVATE);
+            int at = cheatAt(i);
+            if (i == 0) nativeSetCheat(8, 1 - at);
+            else if (i == 1) { nativeSetCheat(9, at == 0 ? 4 : 2); prefs.edit().putInt(StartActivity.TURBO_SPEED, at == 0 ? 4 : 2).apply(); }
+            else {
+                Cheats k = Cheats.ALL[i - 2];
+                at = (at + 1) % k.values.length;
+                nativeSetCheat(k.id, k.values[at]);
+                k.set(prefs, at);
+            }
+        }
+
+        private void cheatPage(Canvas c, float iw, float ph) {
+            window(c, pad, pad, iw, ph, "CHEATS");
+            right(c, "Touch to change", pad + iw - pad, pad + pad + 1.4f * u, 2.9f * u, SOFT);
+            float x0 = 2 * pad, y0 = pad + pad + 3.8f * u, tw = (iw - 2 * pad + u) / 2, row = (pad + ph - 5.2f * u - y0) / 6;
+            for (int i = 0; i < cheatBox.length; i++) {
+                float x = x0 + i % 2 * tw, y = y0 + i / 2 * row;
+                RectF b = cheatBox[i];
+                b.set(x, y, x + tw - u, y + row - u);
+                int at = cheatAt(i);
+                boolean on = at != 0 && i != 1;
+                fill.setColor(on ? Color.argb(210, 70, 78, 160) : Color.argb(130, 30, 34, 66));
+                c.drawRoundRect(b, 1f * u, 1f * u, fill);
+                line.setStrokeWidth(Math.max(1f, 0.2f * u));
+                line.setColor(on ? GOLD : Color.argb(90, 176, 192, 228));
+                c.drawRoundRect(b, 1f * u, 1f * u, line);
+                float mid = b.centerY() + 1.4f * u;
+                String value = i == 0 ? at == 1 ? "On" : "Off" : i == 1 ? at == 0 ? "2x" : "4x" : Cheats.ALL[i - 2].choices[at];
+                smallText(c, i == 0 ? "Turbo" : i == 1 ? "Turbo speed" : Cheats.ALL[i - 2].name, x + 2 * u, mid, 4f * u, TEXT);
+                right(c, value, b.right - 2 * u, mid, 4.2f * u, on ? GOLD : SOFT);
+            }
+            smallText(c, "Difficulty, AP and gil count from the next battle.", x0, pad + ph - 2f * u, 3f * u, SOFT);
+        }
+
         private void primerPage(Canvas c, float iw, float ph) {
             int have = extra.optInt("pr"), n = Integer.bitCount(have & 0x3FFFFFF);
             window(c, pad, pad, iw, ph, "AL BHED PRIMERS");

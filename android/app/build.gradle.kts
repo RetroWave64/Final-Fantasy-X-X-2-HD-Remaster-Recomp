@@ -36,8 +36,8 @@ android {
         buildConfigField("boolean", "FOLDER_TEST", folderTest.toString())
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.2.0"
+        versionCode = 9
+        versionName = "0.3.0"
         // Updater.java: the list of releases, and where their APKs must come from. To test an update, a
         // build can be given another list (updateFeed, updateFiles) and an older version (appCode, appVersion).
         val repo = "RetroWave64/Final-Fantasy-X-X-2-HD-Remaster-Recomp"

@@ -183,6 +183,15 @@ static void on_signal(int sig, siginfo_t *si, void *uc) {
     fprintf(stderr, "[crash] guest: import %s, func %06X, esp %08X\n", g_cur_import ? g_cur_import : "-", g_cur_func, g_esp);
     fprintf(stderr, "[crash] eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X\n",
             g_eax, g_ebx, g_ecx, g_edx, g_esi, g_edi, g_ebp);
+    if (getenv("FFX_BATTLE") && ffx_is_ffx()) {   /* test battles: FFX's list of waiting sounds (ffx-rust: g_OpOef2SoundCueRing) */
+        unsigned h = MEM16(0x023C3640u), n = MEM16(0x023C3642u);
+        fprintf(stderr, "[crash] sounds: first %u, %u waiting, state %u\n", h, n, MEM8(0x023C3644u));
+        for (unsigned k = 0; k < 32; k++) {
+            uint32_t c = MEM32(0x023C3540u + 4 * k), q = c >= 0x10000u && c < 0xC0000000u ? c : 0;
+            if (q) fprintf(stderr, "[crash]   %u: %08X arg %X = %08X %08X %08X %08X %08X %08X %08X %08X\n", k, c, MEM32(0x023C35C0u + 4 * k),
+                    MEM32(q - 8), MEM32(q - 4), MEM32(q), MEM32(q + 4), MEM32(q + 8), MEM32(q + 12), MEM32(q + 16), MEM32(q + 20));
+        }
+    }
     bt_state st = { 0 };
     _Unwind_Backtrace(bt_one, &st);
     fflush(stderr);

@@ -1,12 +1,14 @@
 # Testing FFX and FFX-2 on your device
 
-This is an early test version of FINAL FANTASY X and X-2 (HD Remaster, PC) running natively on the AYN Thor.
+This is an early test version of FINAL FANTASY X and X-2 (HD Remaster, PC) running natively on Android,
+made for the AYN Thor.
 The app contains no part of the game. You bring your own copy, and the app makes the game from it on
 your device.
 
 ## What you need
 
-- An AYN Thor. Other arm64 devices with Android 11 or newer and Vulkan 1.3 may work, but have not been tried.
+- An AYN Thor, AYN Odin 3 or Retroid Pocket Nova. FFX-2 has only been tried on the Thor. Other arm64 devices with Android 11 or newer
+  and Vulkan 1.3 may work.
 - Your own copy of *FINAL FANTASY X/X-2 HD Remaster* from Steam or GOG, up to date and unmodified.
 - Free space for FFX with **Play from here**: your files (21 GB, on the device, an exFAT SD card or a USB drive), about 1 GB more, and
   5 GB free on the device while it builds. With **Copy into the app**: about 45 GB while installing, 23 GB after.
@@ -40,12 +42,15 @@ An update installs over the old version and keeps your saves; the app then puts 
 again, mostly in under a minute. **Uninstalling deletes your saves.** From v0.1.2 on, the app looks for a new version when it opens
 (Options, System). It downloads only after your yes.
 
+Saves from a PC: **Options > System > Add saves**. Each becomes one more save and nothing is replaced.
+
 Your saves are in `Android/data/com.ffxthor.game.ondevice/files/User/Documents/Square Enix/FINAL FANTASY X&X-2 HD Remaster`, in a folder
-for each game. PC saves can be copied there; keep a copy of what you replace.
+for each game.
 
 ## Controls
 
 The controller works as on PC. Extra: Select+X turns Turbo on or off, and holding R2 fast-forwards.
+In FFX, Select+R2 skips a scene; any button stops it.
 The device's Back key asks before quitting: save in the game first.
 
 ## Known problems

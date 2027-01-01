@@ -14,6 +14,9 @@ import release  # noqa: E402
 USER = os.path.basename(os.path.expanduser('~')).encode()
 PC = re.compile(rb'Users[\\/]+' + re.escape(USER) + rb'|[A-Z]:[\\/]+Final Fantasy|SteamLibrary', re.I)
 OPEN = re.compile(r'toolchain\.zip!(?:lib|py|clang|sysroot)/|!ffx/libvpx\.a$|/libexe_\w+\.so$|/libSDL2\.so$')
+# This exact file only: TurnipZ 0.5.0's driver. It shares the CRC-32 table (1024 bytes) with FFX-2.exe and a
+# plain run of counting numbers (145 bytes) with fmodex.dll, looked at on 31 December 2026; nothing else.
+KNOWN = {'c8cc73a2ab7258571efe90fc347e3c1928ad87141d00dd33175e1aef43795308'}
 LIFTED = re.compile(rb'\0_?(?:x87[lv]|share|sub)_[0-9A-F]{8}\0')
 C = re.compile(rb'(?m)^L_[0-9A-F]{8}:|^(?:static )?void (?:sub|share|x87[lv])_[0-9A-F]{8}\w*\(void\) \{ *\r?$')
 
@@ -61,7 +64,7 @@ def main(apk):
         elif game and len(data) > 32:
             # At every offset. Not in the open source programs and libraries, packed as their makers
             # built them: the game holds zlib and libvpx too, so their tables are in both.
-            if not OPEN.search(name):
+            if not OPEN.search(name) and hashlib.sha256(data).hexdigest() not in KNOWN:
                 hit = next((b for b in windows(data) if b in game), None)
                 if hit:
                     bad.append(f'{name}: bytes of {game[hit]}')

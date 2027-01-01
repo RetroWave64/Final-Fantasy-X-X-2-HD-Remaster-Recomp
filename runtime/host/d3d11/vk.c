@@ -16,10 +16,15 @@ FFX_VK_DEVICE_FUNCS(X)
 static PFN_vkGetInstanceProcAddr p_gipa;
 ffx_vk_t g_vk;
 
-/* A test: another Vulkan driver for the game's own drawing. FFX_DRIVER names a driver file in the
- * game folder (Turnip); it is copied beside the game's library, since Android runs no code from
- * shared storage, and opened by libffxdriver.so (libadrenotools), which only test builds carry.
- * Off unless asked for; if anything is missing the system's driver is used. */
+/* Another Vulkan driver for the game's own drawing (Turnip, for Adreno chips). FFX_DRIVER is the
+ * driver's file: a full path is used where it is (the app's own libraries), a name alone is a file
+ * in the game folder, copied beside the game's library first, since Android runs no code from
+ * shared storage. FFX_DRIVER_MODE "needed": only when the device's own driver can't run the game;
+ * else before it. Opened by libffxdriver.so (libadrenotools), where the app carries it. If
+ * anything is missing or fails, the other driver is tried.
+ * driver.try is in the game folder from the moment the driver is opened until it has shown some
+ * pictures. Found at the next start, the driver took the game down: it becomes driver.bad, and
+ * while that is there (the app's option removes it) the driver is no longer put first. */
 int ffx_vk_own_driver;
 #if defined(__ANDROID__)
 #include <dlfcn.h>
@@ -27,13 +32,11 @@ int ffx_vk_own_driver;
 #include <unistd.h>
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
-static PFN_vkGetInstanceProcAddr own_driver(void) {
-    const char *file = getenv("FFX_DRIVER");
-    if (!file || !*file) return NULL;
+static int driver_copied(const char *file, char *dir, size_t ndir) {
     Dl_info me;
-    if (!dladdr((void *)&own_driver, &me) || !me.dli_fname || !strrchr(me.dli_fname, '/')) return NULL;
-    char dir[512], to[600], buf[65536];
-    snprintf(dir, sizeof dir, "%.*s/driver/", (int)(strrchr(me.dli_fname, '/') - me.dli_fname), me.dli_fname);
+    if (!dladdr((void *)&driver_copied, &me) || !me.dli_fname || !strrchr(me.dli_fname, '/')) return 0;
+    char to[600], buf[65536];
+    snprintf(dir, ndir, "%.*s/driver/", (int)(strrchr(me.dli_fname, '/') - me.dli_fname), me.dli_fname);
     mkdir(dir, 0700);
     snprintf(to, sizeof to, "%svulkan.own.so", dir);
     FILE *in = fopen(file, "rb");
@@ -43,11 +46,29 @@ static PFN_vkGetInstanceProcAddr own_driver(void) {
     for (size_t n; ok && (n = fread(buf, 1, sizeof buf, in)) > 0;) ok = fwrite(buf, 1, n, out) == n;
     if (out && fclose(out)) ok = 0;
     if (in) fclose(in);
-    if (!ok) { fprintf(stderr, "[driver] %s: could not be copied\n", file); return NULL; }
+    if (!ok) { fprintf(stderr, "[driver] %s: could not be copied\n", file); return 0; }
+    return 1;
+}
+static PFN_vkGetInstanceProcAddr own_driver(void) {
+    const char *file = getenv("FFX_DRIVER");
+    if (!file || !*file) return NULL;
+    FILE *mark = fopen("driver.try", "wb");
+    if (mark) fclose(mark);
+    char dir[512];
+    const char *name = "vulkan.own.so";
+    if (*file == '/') {
+        name = strrchr(file, '/') + 1;
+        snprintf(dir, sizeof dir, "%.*s", (int)(name - file), file);
+    } else if (!driver_copied(file, dir, sizeof dir)) return NULL;
+    /* Turnip copies a draw's constants into the shader's fast memory ahead of the draw, and on the Thor
+     * (Adreno 740, TurnipZ 0.5.0) FFX's characters then came out stretched across the picture in every
+     * second frame or so: gone with either of these, which leave that copying out (31 December 2026,
+     * docs/performance.md). They cost no GPU time that could be measured. Set already: left as it is. */
+    setenv("IR3_SHADER_DEBUG", "nouboopt,noearlypreamble", 0);
     void *lib = dlopen("libffxdriver.so", RTLD_NOW);
     void *(*open_it)(const char *, const char *) = lib ? (void *(*)(const char *, const char *))dlsym(lib, "ffx_driver_open") : NULL;
     if (!open_it) { fprintf(stderr, "[driver] no loader: %s\n", dlerror()); return NULL; }
-    void *vk = open_it(dir, "vulkan.own.so");
+    void *vk = open_it(dir, name);
     PFN_vkGetInstanceProcAddr g = vk ? (PFN_vkGetInstanceProcAddr)dlsym(vk, "vkGetInstanceProcAddr") : NULL;
     if (!g) { const char *e = dlerror(); fprintf(stderr, "[driver] not opened: %s\n", e ? e : "-"); return NULL; }
     fprintf(stderr, "[driver] %s opened\n", file);
@@ -241,11 +262,12 @@ static int make_swapchain(void) {
 }
 
 /* ---------------------------------------------------------------- device */
-int ffx_vk_init(void) {
-    if (g_vk.ready) return 0;
+static int g_driver_shown;                       /* pictures shown with the added driver, until it has proved itself */
+static int vk_up(int own) {
     SDL_Window *win = hle_screen_sdl_window();
     if (!win) { fprintf(stderr, "[vk] no window (headless)\n"); return -1; }
-    p_gipa = own_driver();
+    p_gipa = own ? own_driver() : NULL;
+    if (own && !p_gipa) return -1;
     if (!p_gipa) p_gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
     if (!p_gipa) { fprintf(stderr, "[vk] no Vulkan: %s\n", SDL_GetError()); return -1; }
     PFN_vkCreateInstance create = (PFN_vkCreateInstance)p_gipa(NULL, "vkCreateInstance");
@@ -262,11 +284,11 @@ int ffx_vk_init(void) {
     const char *layer = "VK_LAYER_KHRONOS_validation";
     if (getenv("FFX_VK_VALIDATE")) ici.enabledLayerCount = 1, ici.ppEnabledLayerNames = &layer;
     VkResult r = create(&ici, NULL, &g_vk.inst);
-    if (r != VK_SUCCESS) { vfail("vkCreateInstance", r); return -1; }
+    if (r != VK_SUCCESS) { vfail("vkCreateInstance", r); g_vk.inst = VK_NULL_HANDLE; return -1; }
 #define X(f) f = (PFN_##f)p_gipa(g_vk.inst, #f);
     FFX_VK_INSTANCE_FUNCS(X)
 #undef X
-    if (!make_surface(win)) { fprintf(stderr, "[vk] surface: %s\n", SDL_GetError()); return -1; }
+    if (!make_surface(win)) { fprintf(stderr, "[vk] surface: %s\n", SDL_GetError()); g_vk.surf = VK_NULL_HANDLE; return -1; }
     g_surf_native = native_window();
 
     /* the GPU: FFX_VK_GPU=n picks one; otherwise the first discrete one that can show in the window */
@@ -330,7 +352,7 @@ int ffx_vk_init(void) {
                                .pQueueCreateInfos = &qci, .enabledExtensionCount = 1, .ppEnabledExtensionNames = dext,
                                .pNext = &e2 };
     r = vkCreateDevice(g_vk.phys, &dci, NULL, &g_vk.dev);
-    if (r != VK_SUCCESS) { vfail("vkCreateDevice", r); return -1; }
+    if (r != VK_SUCCESS) { vfail("vkCreateDevice", r); g_vk.dev = VK_NULL_HANDLE; return -1; }
 #define X(f) f = (PFN_##f)vkGetDeviceProcAddr(g_vk.dev, #f); if (!f) { fprintf(stderr, "[vk] no %s\n", #f); return -1; }
     FFX_VK_DEVICE_FUNCS(X)
 #undef X
@@ -370,6 +392,33 @@ int ffx_vk_init(void) {
             VK_API_VERSION_MAJOR(g_vk.props.apiVersion), VK_API_VERSION_MINOR(g_vk.props.apiVersion),
             g_vk.bc ? "sampled as they are" : "decoded on upload");
     return 0;
+}
+
+/* what a driver that could not be used leaves: the window must be free for the next one */
+static void vk_down(void) {
+    if (g_vk.surf && g_vk.inst) vkDestroySurfaceKHR(g_vk.inst, g_vk.surf, NULL);
+    if (g_vk.inst && !g_vk.dev) vkDestroyInstance(g_vk.inst, NULL);      /* with a device made: left alone */
+    memset(&g_vk, 0, sizeof g_vk);
+    memset(g_done, 0, sizeof g_done);
+    memset(g_fr, 0, sizeof g_fr);
+    g_surf_native = NULL;
+    ffx_vk_own_driver = 0;
+}
+int ffx_vk_init(void) {
+    if (g_vk.ready) return 0;
+    const char *file = getenv("FFX_DRIVER"), *mode = getenv("FFX_DRIVER_MODE");
+    int have = file && *file, first = have && !(mode && !strcmp(mode, "needed"));
+    if (rename("driver.try", "driver.bad") == 0) fprintf(stderr, "[driver] the added driver ended the game last time\n");
+    FILE *bad = first ? fopen("driver.bad", "rb") : NULL;
+    if (bad) { fclose(bad); first = 0; fprintf(stderr, "[driver] left aside: the device's own first\n"); }
+    for (int go = 0; go < 1 + have; go++) {
+        int own = have && (go ? !first : first);
+        if (vk_up(own) == 0) { g_driver_shown = own; return 0; }
+        vk_down();
+        if (own) remove("driver.try");                   /* it said no, it did not crash */
+        if (go < have) fprintf(stderr, "[driver] trying %s\n", own ? "the device's own driver" : "the added driver");
+    }
+    return -1;
 }
 
 /* ---------------------------------------------------------------- memory blocks */
@@ -817,6 +866,7 @@ void ffx_vk_present(VkImage src, uint32_t w, uint32_t h) {
     uint64_t tp = now_ns();
     r = vkQueuePresentKHR(g_vk.queue, &pi);
     st_present_ns += now_ns() - tp;
+    if (g_driver_shown && r >= 0 && ++g_driver_shown > 60) { g_driver_shown = 0; remove("driver.try"); }
     if (r == VK_ERROR_OUT_OF_DATE_KHR || (r == VK_SUBOPTIMAL_KHR && surface_changed())) g_sc_stale = 1;
     if (r == VK_ERROR_SURFACE_LOST_KHR) g_surf_native = NULL;
     hle_screen_gl_picture((int)w, (int)h, x, y, (int)dw, (int)dh);

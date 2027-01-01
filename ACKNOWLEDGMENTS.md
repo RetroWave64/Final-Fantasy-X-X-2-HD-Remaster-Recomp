@@ -14,9 +14,9 @@ This port stands on other people's work. Thank you to:
   dialogue advance, opening-logo flag, and battle and movie state), reimplemented here for the
   recompiled game. It credits Kaldaien's UnX for the original speed research.
 - **[UnX](https://github.com/Kaldaien/UnX)** by Kaldaien (MIT License): where FFX keeps who took part in a fight and who
-  earns AP, used for the Shared AP option. Its notes on FFX-2's loading helped too. No code taken.
+  earns AP, used for the Shared AP option. Its notes on FFX-2's loading helped too. So did its list of FFX-2's test switches (`docs/cheats.md`). No code taken.
 - **[ffx-rust](https://github.com/yutamago/ffx-rust)** by yutamago (MIT or Apache-2.0): names of FFX's values for the target
-  cursor, the battle display, random battles and the mini-map, and how event scripts and treasures are stored. The 60 fps test's way of showing
+  cursor, the battle display, random battles, the mini-map and the test switches the cheats use, and how event scripts and treasures are stored. The 60 fps test's way of showing
   effects again between game steps (`runtime/host/ffx_effects.c`) is adapted from its fps-unlock mod, under the MIT License.
 - **[Fahrenheit](https://github.com/fahrenheit-crew/fahrenheit)** and the FFX modding and
   speedrunning community, whose published research on the HD Remaster pointed the way.

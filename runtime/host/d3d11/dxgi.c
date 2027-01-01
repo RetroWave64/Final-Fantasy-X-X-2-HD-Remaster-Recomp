@@ -158,6 +158,7 @@ void ffx_tutorial_poll(void); /* ffx_tutorial.c */
 void ffx_turbo_poll(void);    /* ffx_turbo.c */
 void ffx_extra_present(void); /* ffx_extra.c */
 void ffx_tweaks_poll(void);   /* ffx_tweaks.c */
+void ffx_cheats_poll(void);   /* ffx_cheats.c */
 void ffx_magicfix_poll(void); /* ffx_magicfix.c */
 void ffx_map_poll(void);      /* ffx_map.c */
 void ffx_hud_poll(void);      /* ffx_hud.c */
@@ -170,7 +171,7 @@ static void sc_Present(void) {                            /* (this, sync interva
     ffx_swapchain *s = FFX_OBJ(ffx_swapchain, A32(0));
     if (A32(2) & 1) RET(S_OK, 3);                          /* DXGI_PRESENT_TEST: is the window visible */
     ffx_vk_present(s->back->img, s->back->w, s->back->h);
-    ffx_extra_present(); ffx_draw_trace_frame(); ffx_perf_frame(); ffx_movie_watch(); ffx_tutorial_poll(); ffx_turbo_poll(); ffx_tweaks_poll(); ffx_magicfix_poll(); ffx_hud_poll(); ffx_map_poll(); ffx_continue_poll(); ffx_fastmath_poll(); ffx_x87local_poll();
+    ffx_extra_present(); ffx_draw_trace_frame(); ffx_perf_frame(); ffx_movie_watch(); ffx_tutorial_poll(); ffx_turbo_poll(); ffx_tweaks_poll(); ffx_cheats_poll(); ffx_magicfix_poll(); ffx_hud_poll(); ffx_map_poll(); ffx_continue_poll(); ffx_fastmath_poll(); ffx_x87local_poll();
     if (++s->frames == 1 || s->frames % 600 == 0) fprintf(stderr, "[dxgi] frame %llu\n", (unsigned long long)s->frames);
     hle_screen_pump();
     RET(S_OK, 3);

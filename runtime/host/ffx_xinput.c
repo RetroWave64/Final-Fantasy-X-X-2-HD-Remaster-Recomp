@@ -125,6 +125,8 @@ static void script_pad(pad_t *p) {
             double per = 0;
             if (slash) per = atof(slash + 1), *slash = 0;
             if (per > 0 && (long)((t - a) / per) % 2) continue;
+            if (!strcmp(tok, "l2")) p->lt = 255;
+            if (!strcmp(tok, "r2")) p->rt = 255;
             for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
                 if (!strcmp(tok, names[i].n)) p->buttons |= names[i].x;
         }
@@ -186,6 +188,7 @@ static pad_t g_now;                                        /* the latest reading
 
 /* The window's thread, after each round of events. */
 void ffx_turbo_toggle(void);   /* ffx_turbo.c */
+void ffx_scene_skip(void);
 static void poll_pad(void) {
     pad_t p;
     read_pad(&p);
@@ -196,6 +199,11 @@ static void poll_pad(void) {
         held = p.buttons;
         p.buttons &= (uint16_t)~XI_X;
     } else held = p.buttons;
+    /* Select + R2: skip the scene */
+    static int both;
+    int now = (p.buttons & XI_BACK) && p.rt > 128;
+    if (now && !both) ffx_scene_skip();
+    both = now;
     SDL_AtomicLock(&g_lock);
     g_now = p;
     SDL_AtomicUnlock(&g_lock);
@@ -234,9 +242,15 @@ static void x_XInputGetState(void) {                       /* (index, &XINPUT_ST
     if (A32(1)) { MEM32(A32(1)) = g_packet; put_pad(A32(1) + 4, &p); }
     RET(0, 2);
 }
+int ffx_rumble(int low, int high);   /* ffx_jni.c: the device's own motor; 0 when it is not to be used */
 static void x_XInputSetState(void) {                       /* (index, &XINPUT_VIBRATION) */
     if (A32(0) != 0) RET(ERROR_DEVICE_NOT_CONNECTED, 2);
-    if (g_pad && A32(1)) SDL_GameControllerRumble(g_pad, MEM16(A32(1)), MEM16(A32(1) + 2), 200);
+    if (A32(1)) {
+        static int first = 1;
+        uint16_t lo = MEM16(A32(1)), hi = MEM16(A32(1) + 2);
+        if (first && (lo || hi)) first = 0, fprintf(stderr, "[xinput] the game asks for vibration: %u %u\n", lo, hi);
+        if (!ffx_rumble(lo, hi) && g_pad) SDL_GameControllerRumble(g_pad, lo, hi, 200);
+    }
     RET(0, 2);
 }
 static void x_XInputGetCapabilities(void) {                /* (index, flags, &XINPUT_CAPABILITIES) */

@@ -64,8 +64,11 @@ public class GameActivity extends SDLActivity {
             android.system.Os.setenv("FFX_HIDE_MAP", prefs.getBoolean(StartActivity.HIDE_MAP, true) && prefs.getBoolean(StartActivity.PAGES_X[4], true)
                     && BattlePanel.findDisplay(this, getDisplay()) != null ? "1" : "0", true);
             android.system.Os.setenv("FFX_ENCOUNTERS", new String[] { "1", "0", "2" }[Math.max(0, Math.min(2, prefs.getInt(StartActivity.ENCOUNTERS, 0)))], true);
+            android.system.Os.setenv("FFX_CHEATS", Cheats.line(prefs), true);
+            android.system.Os.setenv("FFX_SKIP_SCENES", prefs.getBoolean(StartActivity.SKIP_SCENES, true) ? "1" : "0", true);
             android.system.Os.setenv("FFX_MODS", prefs.getBoolean(StartActivity.MODS, true) ? "1" : "0", true);   /* which: modList */
             android.system.Os.setenv("FFX_EXTRA", BuildConfig.FOLDER_TEST && prefs.getBoolean(StartActivity.FPS60, false) ? "2" : "0", true);
+            Driver.set(this);
             android.system.Os.setenv("FFX_TOUCH_CHANGE",
                     getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.TOUCH_CHANGE, false) ? "1" : "0", true);
             boolean folder = BigFile.picked(new java.io.File(Games.folder(this), game().data));   /* ffx_files.c */
@@ -77,6 +80,7 @@ public class GameActivity extends SDLActivity {
         getWindow().getAttributes().layoutInDisplayCutoutMode =
                 android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         getWindow().setDecorFitsSystemWindows(false);
+        addSkipCover();
         addFpsReadout();
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::showPanel, 1500);
     }
@@ -86,6 +90,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (panel != null && panel.light != null) panel.light.again(android.os.SystemClock.uptimeMillis());
     }
 
@@ -109,6 +114,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         Games.openSaves(this);
     }
 
@@ -134,6 +140,48 @@ public class GameActivity extends SDLActivity {
         else if (fine >= 10) BattlePanel.ease = BuildConfig.FOLDER_TEST && new java.io.File(Games.folder(this), "slowpanel.txt").exists();   /* to measure it */
     }
     private static native boolean nativeTurbo();   /* ffx_jni.c: Turbo on and in effect */
+
+    private static native boolean nativeSkipping();   /* a scene is being skipped */
+    private static native int nativeRumble();         /* low motor << 16 | high motor */
+
+    /** Dark over the picture while a scene is skipped; and the device's motor, as the game asks for it. */
+    private void addSkipCover() {
+        final android.widget.TextView t = new android.widget.TextView(this);
+        t.setText("Skipping the scene\u2026\nAny button stops it");
+        t.setTextColor(0xFFCED6EC);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setBackgroundColor(0xFF000000);
+        t.setVisibility(android.view.View.GONE);
+        addContentView(t, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        final android.os.Vibrator v = getSystemService(android.os.Vibrator.class);
+        /* as a game's, so that Android's own switch for touch feedback has no say in it */
+        final android.media.AudioAttributes game = new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_GAME).build();
+        final boolean shake = getSharedPreferences(StartActivity.PREFS, MODE_PRIVATE).getBoolean(StartActivity.VIBRATION, true);
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.post(new Runnable() {
+            int was;
+            long since;
+            @Override public void run() {
+                boolean skip = false;
+                int r = 0;
+                try { skip = nativeSkipping(); r = nativeRumble(); } catch (UnsatisfiedLinkError e) { /* the game library not loaded yet */ }
+                int want = skip ? android.view.View.VISIBLE : android.view.View.GONE;
+                if (t.getVisibility() != want) t.setVisibility(want);
+                int hard = !shake || isFinishing() || !resumed ? 0 : Math.max(r >>> 16, (r & 0xFFFF) * 2 / 3) >> 8;   /* 0..255 */
+                long now = android.os.SystemClock.uptimeMillis();
+                if (v != null && (hard != was || hard > 0 && now - since > 700)) {
+                    if (hard == 0) v.cancel();
+                    else v.vibrate(android.os.VibrationEffect.createOneShot(1000, Math.max(1, hard)), game);   /* renewed while it lasts */
+                    was = hard;
+                    since = now;
+                }
+                h.postDelayed(this, 33);
+            }
+        });
+    }
+    private boolean resumed;
 
     private static native String nativeEarned(int k);   /* the k-th achievement earned since the start, or null */
     private int earnedSeen;

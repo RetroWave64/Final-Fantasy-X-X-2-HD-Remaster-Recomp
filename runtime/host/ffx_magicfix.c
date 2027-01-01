@@ -15,8 +15,13 @@
  * is below it looks smaller and would be destroyed the same way.
  *
  * The wrapper notes, before the call, which entries the first pass will turn into pointers and
- * what pointer each gets, and puts those pointers back after it. Entries that were negative in
- * the data (the real encoded references) are left to the game. */
+ * what pointer each gets, and puts those pointers back after it.
+ *
+ * An encoded reference (0x80000003) means "the same as entry 3": the second pass copies that
+ * entry's +0xC. When entry 3 held one of the pointers it had just destroyed, the copy is junk too:
+ * the effect that opens Belgemine's fight on the Mi'ihen Highroad (magic_0568) handed the sound
+ * code 0x13 and the game crashed (GitHub issue 4). So the references are done again afterwards, in
+ * the game's order, from the pointers put back. 12 effects of FFX and 57 of FFX-2 have such. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,14 +32,15 @@ void (*HOOK_SPELL_DATA)(void (*lifted)(void));
 void (*HOOK_SPELL_DATA_2)(void (*lifted)(void));
 
 #define MAXE 4096
-static uint32_t g_at[MAXE], g_val[MAXE];
+static uint32_t g_at[MAXE], g_val[MAXE], g_ref[MAXE], g_was[MAXE];
 static int g_logged, g_ffx2;
 
 static void h_fixup(void (*lifted)(void)) {
-    uint32_t dst = MEM32(g_esp + 4), src = MEM32(g_esp + 8), n = 0;
+    uint32_t dst = MEM32(g_esp + 4), src = MEM32(g_esp + 8), n = 0, refs = 0, ents = 0;
     if (dst && src && !(src & 0xF) && MEM16(src + 0x40) == 0) {
         uint32_t count = MEM16(src + 0x4C);
-        uint32_t offs = MEM32(src + 0x18) + src, ents = MEM32(dst + 0x18) + dst;
+        uint32_t offs = MEM32(src + 0x18) + src;
+        ents = MEM32(dst + 0x18) + dst;
         for (uint32_t i = 0; i < count && n < MAXE; i++) {
             uint32_t off = MEM32(offs + 4 * i), e = ents + 0x10 * i;
             int32_t old8 = (int32_t)MEM32(e + 8), oldc = (int32_t)MEM32(e + 0xC);
@@ -43,11 +49,18 @@ static void h_fixup(void (*lifted)(void)) {
                 /* only those pass 2 can take here but not on Windows: above 2 GB, and (FFX-2) not below dst */
                 if ((int32_t)v < 0 && (!g_ffx2 || v >= dst)) g_at[n] = e + 0xC, g_val[n] = v, n++;
             }
+            uint32_t top = (uint32_t)oldc >> 24;
+            if (MEM8(e) == 1 && oldc < 0 && (uint32_t)oldc != 0x80000000u && !(g_ffx2 && (top == 0xF0 || top == 0xFF)))
+                if (refs < MAXE) g_ref[refs] = e + 0xC, g_was[refs] = (uint32_t)oldc, refs++;
         }
     }
     lifted();
     for (uint32_t k = 0; k < n; k++) MEM32(g_at[k]) = g_val[k];
-    if (n && g_logged < 8) { g_logged++; fprintf(stderr, "[magicfix] %u spell data pointers kept (data %08X)\n", n, src); }
+    if (n && refs) {
+        for (uint32_t k = 0; k < refs; k++) MEM32(g_ref[k]) = g_was[k];
+        for (uint32_t k = 0; k < refs; k++) MEM32(g_ref[k]) = MEM32(ents + 0x10 * (g_was[k] & 0xFF) + 0xC);
+    }
+    if (n && g_logged < 8) { g_logged++; fprintf(stderr, "[magicfix] %u spell data pointers kept, %u references done again (data %08X)\n", n, n ? refs : 0, src); }
 }
 
 void ffx_magicfix_poll(void) {

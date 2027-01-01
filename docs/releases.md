@@ -138,7 +138,8 @@ DLL again. `GEN_DIR=<folder>` converts somewhere else, to compare two copies.
   changed file list (mods) can still be played, with a note. Exes, DLLs and spell files must be original,
   because the converted code was made from them.
 - `ffx_steam.c` stays as it was: both exes import the same 9 functions.
-- Tests: `tools/release_test.py` (PC tool), `tools/app_files_test.sh` (the app's check, run on the PC).
+- Tests: `tools/release_test.py` (PC tool), `tools/app_files_test.sh` (the app's check, run on the PC),
+  `tools/app_folder_test.sh` (finding the games in the chosen folder, on the PC).
 
 ### 5. Adding a release later
 

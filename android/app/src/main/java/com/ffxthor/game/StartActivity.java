@@ -37,7 +37,7 @@ import java.util.Random;
  *  own GameSetting.ini (which the PC launcher would write) just before it starts. */
 public class StartActivity extends Activity {
     /** FFX: which of the bottom screen's pages outside battle show, in BattlePanel's order; the party always does. */
-    static final String[] PAGES_X = { "page_party", "page_arena", "page_celestial", "page_primers", "page_map" };
+    static final String[] PAGES_X = { "page_party", "page_arena", "page_celestial", "page_primers", "page_map", "page_cheats" };
     static final String STAY_X = "stay_x", FOLLOW_X2 = "follow_x2", CALM = "calm_bottom";
     /* the games' own volumes, by their names in GameSetting.ini; a line is left alone until one is chosen here */
     static final String[] VOLUMES = { "MusicVolume", "VoiceVolume", "SFXVolume" };
@@ -46,6 +46,9 @@ public class StartActivity extends Activity {
     static final String PREFS = "options", SKIP_TUTORIALS = "skip_tutorials", TURBO_SPEED = "turbo_speed",
             HIGH_RES = "high_res", HIGH_TEXTURES = "high_textures", HIGH_QUALITY = "high_quality",   /* smooth edges */
             SHADOWS = "full_shadows", SHADING = "ambient_shading",
+            SKIP_SCENES = "skip_scenes",         /* FFX: Select + R2 skips a scene */
+            VIBRATION = "vibration",
+            NEWS_SEEN = "news_seen",             /* the version whose news was shown */
             SHARED_AP = "shared_ap",             /* FFX: everyone in the party earns AP (a cheat) */
             MODS = "mods",                       /* both: files from data/mods (ffx_mods.c) */
             FPS60 = "fps60",                     /* FFX, test version only: draws each step twice (ffx_extra.c) */
@@ -184,6 +187,16 @@ public class StartActivity extends Activity {
                 if (!old.contains(FIRST_PAGE)) e.putInt(FIRST_PAGE, 0);
             }
             e.apply();
+        }
+        /* the news once after an update; a new player has none to hear */
+        if (!BuildConfig.VERSION_NAME.equals(old.getString(NEWS_SEEN, ""))) {
+            boolean had = old.contains(NEWS_SEEN);
+            try {
+                android.content.pm.PackageInfo i = getPackageManager().getPackageInfo(getPackageName(), 0);
+                had |= i.firstInstallTime != i.lastUpdateTime;
+            } catch (android.content.pm.PackageManager.NameNotFoundException x) { /* not possible: this app */ }
+            old.edit().putString(NEWS_SEEN, BuildConfig.VERSION_NAME).apply();
+            if (had) showNews();
         }
         SteamLink.later(this);   /* achievements earned while there was no network */
         if (Updater.ON && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(Updater.AUTO, true)) Updater.look(this, false);
@@ -415,6 +428,8 @@ public class StartActivity extends Activity {
         p.add(OptionsMenu.flag(prefs, "Enemy info", both, REVEAL_ENEMIES, true, true, "Reveal all", "Spoiler-free")).starts()
                 .says("How much the bottom screen tells you about enemies.", "The enemy part of the battle page. The game itself stays the same.",
                         "Reveal all, for HP, weaknesses, steals and drops.", "Spoiler-free: FFX shows what Scan or Sensor has told you. FFX-2 leaves these out, also after a Scan.");
+        p.add(OptionsMenu.flag(prefs, "Vibration", both, VIBRATION, true, true, "On", "Off")).starts()
+                .says("The device vibrates when the game asks for it.", "Both games, on devices with a motor. The game's own Config can turn it off too.", "On.", "");
         p.add(OptionsMenu.flag(prefs, "Skip tutorials", x, SKIP_TUTORIALS, true, "On", "Off")).starts()
                 .says("Skips the tutorials.", "Tutorials in FFX only.", "Off the first time you play, On after that.", "");
         p.add(new OptionsMenu.Row("Turbo speed", x)).picks(1, () -> prefs.getInt(TURBO_SPEED, 4) == 2 ? 0 : 1,
@@ -423,13 +438,19 @@ public class StartActivity extends Activity {
                         "4x for grinding, 2x if that is hard to control.", "Turbo works the processor harder, so expect a warmer device.");
         p.add(OptionsMenu.flag(prefs, "Turbo in battles", x, TURBO_NO_BATTLE, false, "On", "Off")).starts()
                 .says("Keeps Turbo running in battles. Off returns to normal speed when a battle starts.", "Battles in FFX, only while Turbo is on.", "On for grinding.", "");
-        p.add(OptionsMenu.flag(prefs, "Shared AP", x, SHARED_AP, true, "On", "Off")).starts()
-                .says("Everyone in the party earns AP from a battle, even without taking a turn.", "Battles in FFX. Anyone knocked out at the end still earns none.",
-                        "Off, to play FFX the way it was made.", "");
-        p.add(new OptionsMenu.Row("Random battles", x).picks(0, () -> Math.max(0, Math.min(2, prefs.getInt(ENCOUNTERS, 0))),
-                        i -> prefs.edit().putInt(ENCOUNTERS, i).apply(), "Normal", "None", "10x")).starts()
-                .says("How often battles start while you walk. 10x is the game's own setting for more of them.", "FFX, wherever random battles happen. Story battles always start.",
-                        "Normal, to play FFX the way it was made.", "With None you miss the AP and gil. 10x ignores No Encounters gear.");
+        p.add(OptionsMenu.flag(prefs, "Skip scenes", x, SKIP_SCENES, true, true, "Select + R2", "Off")).starts()
+                .says("Press Select and R2 together in a scene to skip it. The picture goes dark while the game runs through it very fast.",
+                        "Scenes in FFX with the game's own characters, not movies. It stops when you can walk, a battle starts or the game asks you something.", "On.",
+                        "Nothing of the story is missed. Any button stops it. Holding R2 alone still fast-forwards.");
+
+        p = new OptionsMenu.Page("Cheats");
+        m.pages.add(p);
+        if (bottom != null || BattlePanel.findDisplay(this, getDisplay()) != null)
+            p.add(OptionsMenu.flag(prefs, "Cheats page", both, PAGES_X[5], true, true, "Shown", "Hidden")).starts()
+                    .says("A page on the bottom screen with the cheats, to switch while you play. FFX's has Turbo too.", "The bottom screen outside battles in both games. Hidden takes its button away.", "", "");
+        for (Cheats k : Cheats.ALL)
+            p.add(new OptionsMenu.Row(k.name, k.both() ? both : x).picks(0, () -> k.get(prefs), i -> k.set(prefs, i), k.choices)).starts()
+                    .says(k.says, k.both() ? "Battles in both games." : "FFX.", "To play the way it was made, keep " + k.choices[0] + ".", k.note);
 
         p = new OptionsMenu.Page("Graphics");
         m.pages.add(p);
@@ -464,6 +485,7 @@ public class StartActivity extends Activity {
                 .says("Darkens corners and creases a little (HDAO).", "Depth in the picture, and a lot of work for the graphics chip.", "Off.",
                         "The heaviest option here. If the game slows down, turn this off first.");
         for (OptionsMenu.Row o : p.all) if (o != preset) under(o, preset, sets.length, prefs, OWN_PICTURE, true);
+        if (Driver.here(this)) p.add(Driver.row(this));
         p.add(OptionsMenu.flag(prefs, "FPS counter", both, HIDE_FPS, false, "Shown", "Hidden")).starts()
                 .says("The small frame rate readout in the corner of the top screen.", "Only what you see. The game runs the same.", "", "While playing, tap that corner to show or hide it.");
 
@@ -663,6 +685,12 @@ public class StartActivity extends Activity {
                     .says("Looks for a newer version each time the app opens, and shows a button on the start screen when there is one.",
                             "Nothing is downloaded until you say so. Nothing about you, your saves or your games is sent.", "On.", "");
         }
+        p.add(new OptionsMenu.Row("What's new", both)).does("Show", () -> "Show", () -> showNews())
+                .says("What changed in this version of the app.", "It also shows once after an update.", "", "");
+        p.add(new OptionsMenu.Row("Add saves", both)).does("Choose files", () -> "Choose files", this::pickSaves)
+                .says("Brings saves from your PC into the games. Copy the files to this device first, then choose them here.",
+                        "On a PC they are in Documents, SQUARE ENIX, FINAL FANTASY X&X-2 HD Remaster: ffx_001, ffx2_001 and so on. Steam and GOG saves both work.", "",
+                        "Each becomes one more save in the list. Your own saves are never replaced.");
         OptionsMenu.Row f = p.add(new OptionsMenu.Row("Check game files", both)).does("Check now", () -> each(fileState(Games.FFX), fileState(Games.FFX2)),
                         this::checkAgain)
                 .says("Reads your copies of both games again and compares them with the originals from Steam or GOG.",
@@ -718,6 +746,31 @@ public class StartActivity extends Activity {
         root.addView(v, new FrameLayout.LayoutParams(-1, -1));
         v.requestFocus();
         Mods.look(this, () -> { if (ps2View == v) v.show(Mods.list(this)); });
+    }
+
+    private static final int SAVES = 7443;
+
+    private void pickSaves() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                /* the storage's Download folder: the "Downloads" place leaves out files that came by cable */
+                .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                        android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"));
+        try { startActivityForResult(i, SAVES); }
+        catch (android.content.ActivityNotFoundException e) { android.widget.Toast.makeText(this, "This device has no file picker.", android.widget.Toast.LENGTH_LONG).show(); }
+    }
+
+    /** What this version brought: after an update, once, and from the Options menu. */
+    private static final String NEWS = "\u2022 Cheats and difficulty, in Options. With two screens you can also switch them while you play.\n"
+            + "\u2022 Skip a scene in FFX: press Select and R2 together.\n"
+            + "\u2022 Vibration.\n"
+            + "\u2022 Add saves from your PC: Options, System.\n"
+            + "\u2022 Another graphics driver to choose, for devices whose own can't run the games.\n"
+            + "\u2022 The game folder is found in more places.\n"
+            + "\nIf a game says it needs an update, let it: your saves are kept.";
+
+    private void showNews() {
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("What's new").setMessage(NEWS).setPositiveButton("OK", null).show();
     }
 
     private void pickZip() {
@@ -786,7 +839,8 @@ public class StartActivity extends Activity {
     private String credits() {
         StringBuilder s = new StringBuilder("#FINAL FANTASY X / X-2\n\u00A9 SQUARE ENIX. This app has none of the game's files: it runs your own copy.\n\n" + Ps2Mods.CREDITS + "\n#Free software in this app\n"
                 + "pcrecomp - MIT\nSDL2 - zlib licence\nlibvpx, libogg, libvorbis - BSD\nJavaSteam - MIT\nProtocol Buffers - BSD\n"
-                + "Bouncy Castle - Bouncy Castle licence (MIT style)\nZXing, Kotlin and its coroutines, Ktor, OkHttp, Okio, Apache Commons - Apache 2.0\n");
+                + "Bouncy Castle - Bouncy Castle licence (MIT style)\nZXing, Kotlin and its coroutines, Ktor, OkHttp, Okio, Apache Commons - Apache 2.0\n"
+                + (new java.io.File(getApplicationInfo().nativeLibraryDir, "libturnipz.so").isFile() ? "TurnipZ by Charlie Sanz, from Mesa's Turnip driver - MIT\nlibadrenotools by Billy Laws - BSD\n" : ""));
         try (java.io.InputStream in = getAssets().open("licenses.txt")) {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
             byte[] b = new byte[1 << 16];
@@ -1073,6 +1127,15 @@ public class StartActivity extends Activity {
             if (!zips.isEmpty()) Mods.add(this, zips, () -> { Ps2Mods.point(Mods.said); if (options && !isFinishing() && !isDestroyed() && !paused) { build(); askZips(); } });
             return;
         }
+        if (what == SAVES) {
+            java.util.List<android.net.Uri> l = new java.util.ArrayList<>();
+            android.content.ClipData some = data == null ? null : data.getClipData();
+            if (some != null) for (int i = 0; i < some.getItemCount(); i++) { if (some.getItemAt(i).getUri() != null) l.add(some.getItemAt(i).getUri()); }
+            else if (data != null && data.getData() != null) l.add(data.getData());
+            if (result == RESULT_OK && !l.isEmpty())
+                new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Add saves").setMessage(Saves.add(this, l)).setPositiveButton("OK", null).show();
+            return;
+        }
         if (what != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String folder = data.getData().toString();
@@ -1091,10 +1154,10 @@ public class StartActivity extends Activity {
     private void askBuild(Games.Game g) {
         new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle((OnDevice.outdated(this, g) ? "Update " : "Build ") + g.title)
-                .setMessage(OnDevice.outdated(this, g) ? "The app was updated and has to put the game together again. Mostly this takes a minute;"
+                .setMessage(Driver.warning(this) + (OnDevice.outdated(this, g) ? "The app was updated and has to put the game together again. Mostly this takes a minute;"
                         + " after a bigger update, as long as the first time. Your saves are kept."
                         : "The app now makes the game from your own files. It is done once and takes a while. The device gets warm: keep it plugged in,"
-                        + " with room for air. You can turn the screen off, and a build that is stopped goes on where it was.")
+                        + " with room for air. You can turn the screen off, and a build that is stopped goes on where it was."))
                 .setPositiveButton(OnDevice.outdated(this, g) ? "Update" : "Build", (d, w) -> { BuildService.start(this, BuildService.GAME, g.exe); build(); })
                 .setNegativeButton("Not now", null).show();
     }

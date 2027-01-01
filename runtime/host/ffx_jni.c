@@ -26,6 +26,42 @@ JNIEXPORT jstring JNICALL Java_com_ffxthor_game_GameActivity_nativeEarned(JNIEnv
     char id[64];
     return ffx_ach_new(k, id, sizeof id) ? (*env)->NewStringUTF(env, id) : NULL;
 }
+
+extern volatile int ffx_skip_shown;    /* ffx_turbo.c */
+
+/* ... and whether a scene is being skipped, to cover the picture */
+JNIEXPORT jboolean JNICALL Java_com_ffxthor_game_GameActivity_nativeSkipping(JNIEnv *env, jclass cls) {
+    (void)env, (void)cls;
+    return ffx_skip_shown ? JNI_TRUE : JNI_FALSE;
+}
+
+/* ... how hard the game wants the device to vibrate, as low motor << 16 | high motor: GameActivity looks often and
+ * does it, as the built-in controllers have no motor SDL knows. Without an app that looks, 0: SDL's way is used. */
+static volatile int g_rumble, g_rumble_on;
+int ffx_rumble(int low, int high) { g_rumble = (int)((unsigned)low << 16 | (unsigned)high); return g_rumble_on; }
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_GameActivity_nativeRumble(JNIEnv *env, jclass cls) {
+    (void)env, (void)cls;
+    g_rumble_on = 1;
+    return g_rumble;
+}
+
+/* BattlePanel's Cheats page: 0..7 as in ffx_cheats.c, 8 Turbo, 9 its speed, 10 random battles, 11 Shared AP */
+int ffx_cheat_get(int k);
+void ffx_cheat_set(int k, int v);
+int ffx_turbo_get(void), ffx_turbo_speed(void), ffx_encounters_get(void), ffx_shared_ap_get(void);
+void ffx_turbo_set(int on, int speed), ffx_encounters_set(int r), ffx_shared_ap_set(int on);
+JNIEXPORT jint JNICALL Java_com_ffxthor_game_BattlePanel_nativeCheat(JNIEnv *env, jclass cls, jint k) {
+    (void)env, (void)cls;
+    return k < 8 ? ffx_cheat_get(k) : k == 8 ? ffx_turbo_get() : k == 9 ? ffx_turbo_speed() : k == 10 ? ffx_encounters_get() : ffx_shared_ap_get();
+}
+JNIEXPORT void JNICALL Java_com_ffxthor_game_BattlePanel_nativeSetCheat(JNIEnv *env, jclass cls, jint k, jint v) {
+    (void)env, (void)cls;
+    if (k < 8) ffx_cheat_set(k, v);
+    else if (k == 8) ffx_turbo_set(v, 0);
+    else if (k == 9) ffx_turbo_set(ffx_turbo_get(), v);
+    else if (k == 10) ffx_encounters_set(v);
+    else ffx_shared_ap_set(v);
+}
 size_t ffx_hud_snapshot(char *buf, size_t cap);          /* ffx_hud.c */
 int ffx_hud_item_name(int id, char *out, size_t cap);
 

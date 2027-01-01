@@ -64,6 +64,9 @@ def licences(usr, pcrecomp):
         ('Under the Apache License 2.0, below: ZXing core 3.5.3; Kotlin standard library 2.2.21; kotlinx coroutines 1.10.2, io 0.8.0 and '
          'serialization 1.9.0; Ktor 3.3.3; OkHttp 5.3.2; Okio 3.16.4; Apache Commons Lang 3.20.0; AndroidX annotation, startup and tracing; '
          'JetBrains annotations 23.0.0', ['kotlin-notice.txt', 'commons-lang3-notice.txt', 'apache-2.0.txt']))]
+    if os.path.isfile(os.path.join(os.environ.get('TEST_LIBS') or '.', 'libturnipz.so')):
+        parts += [('TurnipZ 0.5.0 by Charlie Sanz, a modified Mesa (the Turnip graphics driver)', [os.path.join(lt, 'turnipz.txt')]),
+                  ('libadrenotools and liblinkernsbypass (opening that driver)', [os.path.join(lt, 'libadrenotools.txt')])]
     doc = os.path.join(usr, 'share', 'doc')
     for n in ('libllvm', 'python', 'capstone', 'libc++', 'zlib', 'zstd', 'libxml2', 'libiconv', 'liblzma', 'xz', 'libffi', 'libbz2', 'libexpat',
               'libandroid-support'):

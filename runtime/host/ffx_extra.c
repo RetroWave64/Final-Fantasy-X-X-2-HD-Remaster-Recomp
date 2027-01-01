@@ -25,6 +25,8 @@ enum { STOCK, STEP, EXTRA };
 static int g_mode = -1;          /* FFX_EXTRA: 0 off, 1 field, 2 battles too */
 static int g_engaged, g_next_extra, g_kind;
 static uint32_t g_wanted = 2;    /* the divider the game set */
+/* the game's own pace, whatever this file made of it: 2 in play and in scenes (30 a second), 1 in its full-screen menus */
+uint32_t ffx_game_divider(void) { return g_engaged ? g_wanted : MEM32(FRAME_DIVIDER); }
 static double g_t0;
 static struct { double cpu, wall; unsigned n; } g_game[3];
 static volatile unsigned g_shown, g_epoch;

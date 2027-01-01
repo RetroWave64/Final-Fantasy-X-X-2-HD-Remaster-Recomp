@@ -227,3 +227,69 @@ Likely cause, found the same day: at the highest settings the game also runs hea
 (22.8 ms a frame in Kilika, against 6.7 with a lighter 1080p mix). Not shown on their device. Figures: ffx-rust-review.md.
 
 To do: the same scenes at 1080p and the highest settings, with and without the bottom screen, at normal clocks, more than one time through.
+
+## First-time hitches, and what OpenFayth does (28 December 2026, nothing built)
+
+[OpenFayth](https://github.com/mugigi/OpenFayth) is FFX from the PS2 disc (PAL) with a new graphics engine in Rust. GPL-3.0: ideas only, no code. Its engine and
+addresses don't fit the remaster. Two ideas fit: it makes all its shaders before play starts, because one made in the middle of a fight makes the
+picture jump on small machines; and it prepares characters that are still off the screen, one a frame.
+
+We make each pipeline (how one kind of thing is drawn) the moment it is first needed, in the middle of a frame. From logs we already had, 19 to 27 December:
+
+| Run | New pipelines | Time each | Worst second |
+| --- | --- | --- | --- |
+| build/perf/sync | 30 | 7.9 ms | 194 ms |
+| build/perf/x2field (FFX-2) | 25 | 4.7 ms | 57 ms |
+| stable_1219_1222.log | 189 | 1.3 ms | 97 ms |
+| The other 18 logs with new ones | 1 to 170 | 0.2 to 0.6 ms | 14 ms or less |
+
+- The likely reading: the first two rows had not met those pipelines before, the last row had them kept on disk. A frame has 33 ms, so several new ones in a
+  row is a visible hitch, once. It fits the tester's opening getting better each time, but it was not checked on their device.
+- It does **not** explain drops that stay: heavy GPU settings, the bottom screen report above, or the 60 fps test running out of room.
+- Idea, untried: keep a list of the pipelines both games use (settings and shader fingerprints, no game code) and make them before play, behind the
+  loading picture. To prove: that the list is the same on every device and setting, and how long it takes.
+- Test: empty the kept file in the test app, play the opening, count late frames; the same with the list.
+
+## Turnip on the Thor: stretched characters, and speed (31 December 2026, test app 56)
+
+TurnipZ 0.5.0 on the Adreno 740. FFX, a save by a sphere on stone steps (save 2), 8 or 16 pictures over a short walk each time.
+Without a setting, characters were stretched into a brown wall in roughly half the pictures; scenery was right.
+
+| Turnip setting | Characters |
+| --- | --- |
+| none | broken |
+| TU_DEBUG=sysmem; nobin; nocb; IR3_SHADER_DEBUG=nodescprefetch | broken (each by itself) |
+| IR3_SHADER_DEBUG=nopreamble | broken in another way |
+| TU_DEBUG=flushall; syncdraw | right, but flushall costs GPU time (8.2 ms a frame against 6.8 to 7.0) |
+| IR3_SHADER_DEBUG=noearlypreamble | right, 6.8 ms |
+| IR3_SHADER_DEBUG=nouboopt | right, 7.0 ms |
+
+The app sets the last two for Turnip (`IR3_SHADER_DEBUG=nouboopt,noearlypreamble` in vk.c). They stop Turnip from loading a draw's
+constants early. Why that goes wrong is not known: a fault in Turnip, or something our layer does that only Turnip minds.
+
+Same spot, same app, each driver once, last seconds of a short run:
+
+| | Thor's own driver | Turnip |
+| --- | --- | --- |
+| FFX standing, 60 fps test: GPU | 7.0 ms a frame | 6.9 to 7.0 ms |
+| FFX: drawing thread's processor time | 8.9 to 9.6 ms a frame | 6.4 to 6.9 ms |
+| FFX: slowest 5% of frames | 22.5 to 23.5 ms | 27.7 to 27.8 ms (less even) |
+| FFX-2 Calm Lands camp after a walk | 25 fps, GPU 11.2 ms | 25 fps, GPU 10.8 ms |
+
+So Turnip draws with about 30% less processor work in FFX, but frames came less evenly, and it made neither game faster here.
+FFX-2's 25 fps in the camp is the processor's limit (41 ms of work a frame), not the driver's. Heat and long play: not measured.
+
+## The foot of the Kilika steps is too heavy for the 60 fps test (1 January 2027, test app 59, Thor)
+
+Save 2, standing still at the foot of the steps (Kimahri, Lulu, two fires), last 10 seconds, each once. Two 5 second samples a row.
+
+| | Pictures a second | Game steps a second (30 wanted) | Drawing thread | GPU busy, at 401 MHz |
+| --- | --- | --- | --- | --- |
+| 60 fps test, Turnip | 42 | 21 | 11.5 ms a picture | 38% |
+| 60 fps test, the Thor's own driver | 37 | 19 | 14.5 to 15.4 ms | 38% |
+| 60 fps test off, own driver | 30 | 30 | not read | not read |
+| Further up the steps, 60 fps test, own driver | 57 to 58 | 29 | 9.1 to 9.3 ms | 46% |
+
+So at the foot of the steps the 60 fps test does not just show fewer pictures: the game itself runs at about two thirds of its speed.
+The GPU reported 80 degrees and did not use its top speed (680 MHz); the processor was not held back. The drawing thread is the
+likely limit, not proven. An automatic fall back to 30 fps when it can't keep up would avoid this; not built.

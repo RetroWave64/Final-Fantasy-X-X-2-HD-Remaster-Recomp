@@ -28,7 +28,7 @@ final class X2Screens {
     static final int TEXT = Color.rgb(236, 236, 230), SOFT = Color.rgb(208, 206, 190), DIM = Color.rgb(212, 172, 104),
             FAINT = Color.rgb(150, 148, 134), GOLD = Color.rgb(248, 220, 104), GAIN = Color.rgb(140, 226, 184), LOW = Color.rgb(255, 120, 84),
             HP = Color.rgb(240, 200, 64), MP = Color.rgb(118, 214, 160), ATB = Color.rgb(226, 128, 170), LIT = Color.argb(190, 150, 143, 100);
-    static final String[] TABS = { "Party", "Dresses", "Grids", "Story" }, GIRLS = { "Yuna", "Rikku", "Paine" };
+    static final String[] TABS = { "Party", "Dresses", "Grids", "Story", "Cheats" }, GIRLS = { "Yuna", "Rikku", "Paine" };
 
     /** The statuses that are on or off, by bit (KO is seen by the HP). */
     private static final String[] ON = { null, "Petrify", "Sleep", "Silence", "Darkness", "Poison", "Confuse", "Berserk", "Curse",
@@ -889,11 +889,14 @@ final class X2Screens {
     private void out(Canvas c, int w, int h, long now, float dt) {
         float u = v.u, pad = v.pad, iw = w - 2 * pad, bh = 9 * u, by = h - pad - bh, ph = by - 2 * pad;
         JSONArray p = field == null ? null : field.optJSONArray("p");
+        boolean cheats = v.getContext().getSharedPreferences(StartActivity.PREFS, 0).getBoolean(StartActivity.PAGES_X[5], true);
+        if (page == 4 && !cheats) page = 0;
         int shown = data == null ? 0 : page;
         if (shown == 3) {
             if (story == null) story = new X2Story(this, v);
             story.draw(c, w, by - 0.4f * u);
-        }         else if (shown == 0 && data != null && person >= 0 && person < v.party.size() && p != null && person < p.length()) person(c, iw, ph, p.optJSONObject(person), v.party.get(person), dt);
+        } else if (shown == 4) cheats(c, iw, ph);
+        else if (shown == 0 && data != null && person >= 0 && person < v.party.size() && p != null && person < p.length()) person(c, iw, ph, p.optJSONObject(person), v.party.get(person), dt);
         else if (shown == 1) dress.draw(c, iw, ph);
         else if (shown == 2) { if (grid.list) grids(c, iw, ph, p); else grid.draw(c, data, field, iw, ph); }
         else party(c, iw, ph, p, dt);
@@ -903,15 +906,42 @@ final class X2Screens {
         v.fitText(c, String.format(Locale.US, "%,d", v.gil), 2 * pad + 6 * u, base, 3.4f * u, 21 * u, TEXT);
         long mm = v.playSecs / 60 % 60;
         v.right(c, v.playSecs / 3600 + ":" + (mm < 10 ? "0" : "") + mm, w - 2 * pad, base, 3.4f * u, TEXT);
-        float tw = 16.4f * u, tx = w / 2f + 6 * u - 2 * tw;
+        int tabs = cheats ? 5 : 4;
+        float tw = (cheats ? 13.5f : 16.4f) * u, tx = w / 2f + 6 * u - tabs * tw / 2;
         v.small.setTextAlign(Paint.Align.CENTER);
-        for (int i = 0; i < TABS.length; i++, tx += tw) {
+        for (int i = 0; i < tabs; i++, tx += tw) {
             final int to = i;
             spot(tx, by - pad / 2, tw, h - by + pad / 2, () -> open(to));
             if (i == shown) v.highlight(c, tx + 0.4f * u, by + 1.4f * u, tw - 0.8f * u, bh - 2.8f * u, LIT);
             v.smallText(c, TABS[i], tx + tw / 2, by + bh / 2 + 1.1f * u, 3.2f * u, i == shown ? TEXT : SOFT);
         }
         v.small.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /** The cheats FFX-2 has, each touched to its next choice: in the game at once, and kept for the next start. */
+    private void cheats(Canvas c, float iw, float ph) {
+        float u = v.u, pad = v.pad, ix = 2 * pad, right = pad + iw - pad, gap = 1.3f * u, top = pad + 8 * u, rh = (pad + ph - 6.5f * u - top + gap) / 4, half = (right - ix - gap) / 2;
+        v.window(c, pad, pad, iw, ph, null);
+        v.smallText(c, "Cheats", ix, pad + 5.4f * u, 4f * u, GOLD);
+        v.right(c, "Touch to change", right, pad + 5.2f * u, 3f * u, DIM);
+        int n = 0;
+        for (Cheats k : Cheats.ALL) {
+            if (!k.both()) continue;
+            int have = BattlePanel.nativeCheat(k.id), i = 0;
+            for (int j = 0; j < k.values.length; j++) if (k.values[j] == have) i = j;
+            final int next = (i + 1) % k.values.length;
+            float x = n == 0 || n % 2 == 1 ? ix : ix + half + gap, y = top + (n + 1) / 2 * rh, w = n == 0 ? right - ix : half, h = rh - gap;
+            plate(c, x, y, w, h);
+            if (i > 0) v.highlight(c, x, y, w, h, LIT);
+            v.smallText(c, k.id == 5 ? "AP and EXP" : k.name, x + 2.4f * u, y + h / 2 + 1.5f * u, 4.2f * u, TEXT);
+            v.right(c, k.choices[i], x + w - 2.4f * u, y + h / 2 + 1.5f * u, 4.2f * u, i > 0 ? GOLD : FAINT);
+            spot(x, y, w, h, () -> {
+                BattlePanel.nativeSetCheat(k.id, k.values[next]);
+                k.set(v.getContext().getSharedPreferences(StartActivity.PREFS, 0), next);
+            });
+            n++;
+        }
+        v.smallText(c, "Difficulty, AP, EXP and gil count from the next battle.", ix, pad + ph - 2.2f * u, 3f * u, SOFT);
     }
 
     private void party(Canvas c, float iw, float ph, JSONArray p, float dt) {

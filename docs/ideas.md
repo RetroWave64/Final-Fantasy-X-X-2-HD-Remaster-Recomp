@@ -51,6 +51,7 @@ Suggestions are welcome in the [issues](https://github.com/RetroWave64/Final-Fan
   running it has not been tried
 - A special dressphere tracker, and where to find each dressphere
 - A Blue Bullet tracker and an Alchemist Mix calculator
+- A turn-based battle mode as a choice next to the original ATB. Looks possible; nothing built
 - Presets for equipment and dresspheres
 - Turbo
 
@@ -72,3 +73,17 @@ been tried in our app.
 - **60 fps.** It moves the drawn shapes halfway between two pictures and leaves the game's logic at 30. The Thor's heavier scenes have little room for that ([60fps.md](60fps.md)).
 - **Script names.** One script function that turns a character's lip movement on and off is named (507E). Could help with the PS2 faces' mouths.
 - **Options.** Always-full Overdrive, HP and MP always full, and more Gil, as switches.
+
+## From OpenFayth 1.3.9 (read 1 January 2027)
+
+[OpenFayth](https://github.com/mugigi/OpenFayth) is FFX from the European PS2 disc with its own engine. GPL-3.0: ideas only, in our words, no code. Importing
+saves, skipping scenes and vibration came to our app in 0.3.0, the rest has not been tried. Its own notes say nobody has checked that game from beginning to end.
+
+- **Import a save**, from a file, inside the app. It reads PCSX2 memory cards and Steam, Switch, PS3 and Vita saves. Ours would start with the remaster's own saves.
+- **Skipping scenes** behind a black screen until you have control again, as in Project Spira: two projects now do it that way.
+- **Music at its normal speed** while the game is sped up.
+- **Text speed**, leaving voiced lines at their own pace.
+- **Holding Select opens the settings** anywhere, also in battle. A model for an in-game page.
+- **Vibration.** We left it out, as it needs its own code on Android.
+- **Smoother motion** as in-between pictures: the game's steps stay as they are, one late picture no longer turns it off, and a few effects still do.
+- **Saying why a copy is refused** before building, such as an incomplete disc image.

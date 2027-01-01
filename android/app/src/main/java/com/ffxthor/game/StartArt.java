@@ -517,7 +517,7 @@ final class StartArt {
 
         @Override protected void onCreate(android.os.Bundle b) {
             super.onCreate(b);
-            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            BattlePanel.unfocused(getWindow());
             BottomLight.apply(getWindow(), BottomLight.chosen(getContext()));
             android.widget.FrameLayout root = new android.widget.FrameLayout(getContext());
             Save save = saves.length > 0 ? saves[index] : null;
@@ -619,7 +619,14 @@ final class StartArt {
         }
 
         @Override protected void onMeasure(int ws, int hs) {
-            setMeasuredDimension(Math.round(440 * d), Math.round(232 * d));
+            float k = fit(ws);
+            setMeasuredDimension(Math.round(440 * d * k), Math.round(232 * d * k));
+        }
+
+        /** Smaller where its place is too narrow, as on a squarer screen. */
+        private float fit(int ws) {
+            int room = MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED ? 0 : MeasureSpec.getSize(ws);
+            return room > 0 ? Math.min(1f, room / (440 * d)) : 1f;
         }
 
         private void text(Canvas c, String t, float x, float y, float sp, int col, Paint.Align al) { text(c, p, d, t, x, y, sp, col, al); }
@@ -647,7 +654,8 @@ final class StartArt {
         }
 
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), pad = 14 * d;
+            float w = 440 * d, h = 232 * d, pad = 14 * d;
+            c.scale(getWidth() / w, getHeight() / h);
             frame(c, p, w, h, d);
             text(c, "CONTINUE", pad, pad + 12 * d, 13, GOLD, Paint.Align.LEFT);
             String when = new SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(new Date(s.saved));
